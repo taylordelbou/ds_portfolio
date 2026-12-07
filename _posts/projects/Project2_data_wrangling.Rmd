@@ -1,0 +1,160 @@
+---
+title: "Learning to Cook with Data Wrangling"
+author: "Taylor Delbou"
+date: "October 19, 2026"
+output:
+  html_document:
+    code_folding: hide
+    theme: flatly
+    toc: true
+    toc_float: true
+    code_download: true
+  pdf_document:
+    toc: true
+  word_document:
+    toc: true
+---
+
+```{r, warning = FALSE, message = FALSE}
+# Load any R Packages you may need
+library(tidyverse)
+library(Lahman)
+library(knitr)
+
+```
+
+```{r, echo = FALSE, warning = FALSE, message = FALSE}
+# Load any datasets you may need
+View(People)
+View(Batting)
+```
+
+## What is data wrangling?
+
+Have you ever found yourself staring at a seemingly endless spreadsheet of data, wondering how you're ever going to draw conclusions from so many individual data points? Raw data is a lot like ingredients; you can make many different dishes with a set of ingredients, but you have to know which ones to pick out and what tools to use to get your desired outcome. Being able to look at a dataset and transform it to one's liking is a valuable skill in data science that helps ensure accuracy and simplicity when analyzing large and complex datasets.
+
+**Data wrangling** is the process of taking raw data and transforming it into a more usable form. If raw data is like ingredients, then data wrangling is learning how to cook! This includes but is not limited to:
+
+- Merging multiple data sources into one table for analysis
+
+- Identifying missing values and filling or deleting them
+
+- Fixing inconsistencies in spelling or formatting
+
+- Building new, cleaner dataframes from existing datasets
+
+## Introduction to "Lahman" package
+
+The "Lahman" package in R contains pitching, hitting, and fielding statistics for Major League Baseball from 1871 through 2024. There are several tables in this dataset, but the two I will be using are "People" (Player names, dates of birth, death and other biographical info) and "Batting" (batting statistics).
+
+Each player recorded in this package is assigned a unique ID (`playerID`), and all information relating to a player in different tables is tagged with it. This is a very useful aspect of this dataset and will allow us to accurately analyze a player's data across multiple tables.
+
+## How we can apply data wrangling for large datasets
+
+The "Lahman" database contains multiple tables with tens of thousands of entries. Using data wrangling, we can find answers to just about any question related to the players in this dataset. Not only that, but we can then display this data in a clean, organized, and easily understandable way.
+
+## Guiding question: What are the top five RBI (runs batted in) leaders among players with at least 300 career home runs?
+
+### - Part 1 -
+
+This question requires several steps of data wrangling, so I'll start simple: **How do we find each player's total home runs and RBI across all seasons?**
+
+Total home runs for each player can be found in the Batting table under the variable `HR`, and runs batted in under the variable `RBI`. I'll start by giving my table an appropriate name, `players_stats`, and then I will use a pipeline operator `|>` to pass the data from the Batting table into my next arguments. It is important to note that the data in the batting table is separated by season, so I need a way to find these totals across each player's career.
+
+```{r}
+players_stats <- Batting |>
+  group_by(playerID) |> 
+  summarize(
+    total_HR = sum(HR, na.rm=T),
+    total_RBI = sum(RBI, na.rm=T))
+
+kable(head(players_stats, 10), caption = "Total home runs and RBI by player ID")
+
+```
+
+The `group_by()` function finds rows that have the same value for a particular variable and tags them, but does not alter the rows in the dataset. In this case, we're grouping rows by the players' IDs. This function is almost always used with the `summarize()` function; `summarize()` takes each tagged group and allows us to collapse each into a single row, creating a simplified table. I used `summarize()` to create a variable called `total_HR` that is the sum of each player's home runs across all seasons, and `total_RBI` for the sum of each player's runs batted in (excluding missing NA values). In the `players_stats` table, we now see a total of each player's career home runs and runs batted in based on their ID. This table has thousands of observations, so I'm only printing the first ten rows.
+
+### - Part 2 -
+
+Now, let's find **how many players have accumulated 300 or more career home runs**. I can do this by selecting only rows from `players_stats` where the total home runs are greater than or equal to 300. The `filter()` command allows us to keep or drop rows that match a specified condition.
+
+```{r}
+players_300HR <- players_stats |> 
+  filter(total_HR >= 300) 
+
+kable(head(players_300HR, 10), caption = "Players with at least 300 career home runs")
+```
+
+```{r}
+nrow(players_300HR)
+```
+
+I used `filter()` to select only rows greater than or equal to 300 under the "total_HR" variable, then printed the first ten rows. As we can see, this table now contains only players with 300 or more career home runs. Out of curiosity, I also checked the number of rows in this table using `nrow()` to see that there are 165 players in the Lahman database that have at least 300 career home runs.
+
+### - Part 3 -
+
+The next piece of our guiding question: **Finding which of the players with at least 300 home runs have the most runs batted in**.
+
+I only want the five players in this table with the most runs batted in. An easy way to only keep the top five highest RBIs in descending order is with `slice_max()`. This function finds the top rows by the specified variable and arranges them automatically, making it a good option if we don't want to keep every row.
+
+```{r}
+top5_RBI <- players_300HR |>
+  slice_max(order_by = total_RBI, n = 5)
+
+kable(top5_RBI, caption = "Most RBIs by players with at least 300 career home runs")
+```
+
+### - Part 4 -
+
+The table above is great and gives us the info we want, but we're missing the final part of the question: **What are these players' names?** I have their player ID's, but I'd have to dig through the People table to match the ID to a player's name, and who wants to waste their time doing that? Imagine if I wanted the top 50 highest RBIs from the `players_300HR` table; it would be such a pain to find everyone's name!
+
+Fortunately, there's a much easier solution to this. I can use a join function to attach data from the People table to my `top5_RBI` table. The `left_join()` function is the best fitting join for what I need; I want to have R check all the player IDs in my `top5_RBI` table and then attach name data of those player IDs to my table.
+
+```{r}
+joined_table <- top5_RBI |> 
+  left_join(People, by = "playerID")
+kable(joined_table, caption = "Left joined table")
+```
+
+I specified the table I want to attach to `top5_RBI`, People, and gave it the join key, `playerID`. This tells R to look at the `playerID` variable within the `top5_RBI` table, find the same IDs in the People table, and bring over any matching data. You might notice that there are a lot of unnecessary columns in the joined table, making it very cluttered and hard to find the info I need.
+
+The last function to bring us our final wrangled data table is `select()`. This function is similar to `filter()`, except for keeping or dropping columns instead of rows. Looking in the People table, I can see that the variables `nameFirst` and `nameLast` contain the information we need for the players' names.
+
+```{r}
+final_table <- top5_RBI |> 
+  left_join(People, by = "playerID") |> 
+  select(nameFirst, nameLast, total_HR, total_RBI)
+kable(final_table, caption = "Top 5 RBI leaders among players with 300+ career home runs")
+```
+
+To create our final, neat table containing the data we need to answer the guiding question, I selected only `nameFirst`, `nameLast`, `total_HR`, and `total_RBI`. The order I specify the variables within `select()` determines the order of columns in the table.
+
+## - Final Answer -
+
+What are the top five RBI (runs batted in) leaders among players with at least 300 career home runs?
+
+Among players with at least 300 career home runs, the top five RBI leaders are:
+
+1.  Hank Aaron with 2,297 RBI
+
+2.  Albert Pujols with 2,218 RBI
+
+3.  Babe Ruth with 2,217 RBI
+
+4.  Alex Rodriguez with 2,086 RBI
+
+5.  Barry Bonds with 1,996 RBI
+
+Unsurprisingly, these are all very famous hitters in MLB history. Hank Aaron was known as "Hammerin' Hank" and is still the all-time leader for total RBIs. Barry Bonds holds the all-time record for home runs in the MLB.
+
+Think about where we started with this data; two very large tables with thousands of observations and dozens of variables. From these tables, we used data wrangling to answer a specific question about MLB players! We used `group_by()` and `summarize()` to figure out every player's career RBI and home runs, `filter()` to select only players with 300+ home runs, `slice_max` to pick out the top five RBI leaders among the 300+ home run players, `left_join()` to get their name data from the People table, and finally `select()` to get only the columns I needed in my final table. Every step along the way narrowed down the data until we were left with the exact information to answer the guiding question.
+
+We've started to learn how to take raw data and pick out the right pieces of it to answer any question we can think of. Maybe I want to know which players steal the most bases, or name the top pitchers in MLB history. In the words of Chef Gusteau from Ratatouille, "Anyone can cook". With practice and the right tools, anyone can learn to turn our data ingredients into something neat, presentable, and delicious (to the eyes at least).
+
+## Sources:
+
+Data Wrangling slides from class
+
+Lahman database info: <https://sabr.org/lahman-database/>
+
+Knitr `kable()` function <https://pkg.yihui.org/rmarkdown-cookbook/kable>
